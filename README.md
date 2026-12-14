@@ -1,43 +1,55 @@
-## Results
+# When Does Direct Forecasting Outperform Recursive Forecasting for PJM Load?
 
-All results in the final paper come from `Analysis_Complete.ipynb`.
+## 1. Get the files
 
-## Environment
-- Python 3.12, Jupyter Notebook
-- pandas, numpy, openpyxl, scikit-learn, matplotlib
+Download [Analysis_Complete.ipynb](https://github.com/swwj0001/PJM/raw/refs/heads/main/Analysis_Complete.ipynb) and [PJM.xlsx](https://www.eia.gov/electricity/gridmonitor/knownissues/xls/PJM.xlsx) into the same folder. 
 
-## Install dependencies:
-pip install pandas numpy openpyxl scikit-learn matplotlib
+Can download the necessary data from 'https://www.eia.gov/electricity/gridmonitor/dashboard/electric_overview/US48/US48'.
 
-## Data
-Source: EIA Hourly Electric Grid Monitor (https://www.eia.gov/electricity/gridmonitor/).
-Download the Excel file for the PJM balancing authority and save it as `PJM.xlsx`.
+The notebook reads the `Published Hourly Data` and `Known Data Issues` sheets. 
 
-## Setup
-- Forecasts are issued daily at 05:00 UTC for horizons 1 to 24 hours.
-- Training windows: 3, 6, 12, and 18 months.
-- Ridge alpha is selected on July to December 2024 from {0.001, 0.01, 0.1, 1, 10, 100, 1000, 10000}.
-- Models are then retrained on data up to December 31, 2024 and tested on 2025 (358 forecast origins).
-- The weekly block bootstrap uses 2,000 resamples with a fixed random seed (0).
+## 2. Run the notebook
 
-## Output
-| File | Content | Used in paper |
-|---|---|---|
-| `ValidationAlpha1.csv` | Validation MAE with alpha = 1 | Section 5.2 |
-| `AlphaGrid.csv` | Validation MAE for every alpha | Section 5.2 |
-| `ValidationTuned.csv` | Validation MAE after tuning | Section 5.2 |
-| `SelectedAlpha.csv` | Selected alpha by window and horizon | Section 5.2 |
-| `TestPredictions.csv` | All 2025 test forecasts | Results |
-| `TestMAE.csv` | Test MAE by horizon and window | Table A2, Figure 1 |
-| `TestMAE.png` | Test MAE plot | Figure 1 |
-| `TestGap.csv` | Direct minus recursive MAE with 95% CI by horizon | Figure 2 |
-| `TestGap.png` | Paired difference plot | Figure 2 |
-| `TestGapSummary.csv` | Average difference by training window | Table 3 |
-| `TestMAEDelay.csv` | Test MAE under a one-hour publication delay | Appendix A.4 |
-| `TestMAEDelayChange.csv` | Percentage change under the delay | Table A3 |
-| `TestGapDelay.csv` | Paired differences under the delay | Appendix A.4 |
-| `DelayTraceRecursive.csv`, `DelayTraceDirect.csv` | Input trace for one delayed forecast | Appendix A.4 |
-| `TestH12Calendar.csv` | h = 12 errors by season, day type, and clock hour | Table A4 |
-| `TestPaths.png` | Three 24-hour forecast paths | Figure A1 |
-| `ValidationOutlierSensitivity.csv` | Outlier check in the validation period | Appendix A.6 |
-| `TestOutlierSensitivity.csv` | Outlier check in the 2025 test | Section 6.5 |
+Use Python 3.12. Open a terminal in the folder containing both files.
+
+First run `python -m venv .venv`, then `.venv\Scripts\activate.bat`.
+
+Install the dependencies and run all cells in order.
+
+```bash
+python -m pip install ipython nbformat pandas==2.2.3 numpy==2.3.5 openpyxl==3.1.5 scikit-learn==1.8.0 matplotlib==3.10.8
+python -m IPython --matplotlib=agg -i Analysis_Complete.ipynb
+```
+
+## 3. Reproduce the paper tables
+
+Tables 1 and 2 summarize the features and dates in `Create Features`, `Forecast Function`, `Training Windows` and `Test Origins`. After the notebook finishes, paste this block at the IPython prompt to print the numerical results.
+
+```python
+# Table 3 - TestGapSummary.csv, direct minus recursive MAE (MW)
+stats = summary.set_index("Comparison")[["Gap", "Low", "High"]]
+print(stats.round().where(stats.abs() >= 1, stats.round(1)))
+
+# Table A1 - direct forecast at h = 24, lags 1, 2, 3, 24 and 168 (MW, UTC)
+target = pd.Timestamp("2024-07-02 05:00")
+print(y.loc[target - pd.to_timedelta([24, 25, 26, 24, 168], unit="h")])
+
+# Table A2 - TestMAE.csv, test MAE (MW)
+print(test.loc[[1, 6, 12, 15, 23, 24]].round().astype(int).T.to_string())
+
+# Table A3 - TestMAEDelayChange.csv, one-hour delay (%)
+delay = change.loc[[1, 6, 12, 23, 24]]
+recursive = delay.filter(like="Recursive").agg(["min", "max"], axis=1)
+direct = delay.filter(like="Direct").agg(["min", "max"], axis=1)
+ranges = pd.concat({"Recursive": recursive, "Direct": direct}, axis=1)
+print(delay.filter(like="Naive").round(1), ranges.round(1), sep="\n")
+
+# Table A4 - TestH12Calendar.csv, 3-month window at h = 12
+cols = ["Group", "Cases", "Recursive MAE", "Direct MAE", "Recursive bias"]
+print(calendar.loc[calendar["History"] == 3, cols].round().to_string(index=False))
+
+# Check the 3-month recursive MAE at h = 12 in Table A2
+rows = pd.read_csv("TestPredictions.csv").query("History == 3 and Horizon == 12")
+errors = (rows["Recursive"] - rows["Actual"]).abs()
+print(errors.count(), round(errors.mean()))  # 358 forecasts, 6554 MW
+```
